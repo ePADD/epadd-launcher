@@ -128,6 +128,12 @@ public class ePADD {
 
 	static String SETTINGS_DIR = null;
 	static boolean IS_DISCOVERY_MODE = false;
+	/** True if ePADD starts in Discovery or Delivery mode, which visitors use over the network. */
+	static boolean IS_NETWORK_MODE = false;
+	/** epadd.host from the command line or epadd.properties: the address the server listens on. See listenAddress(). */
+	static String CONFIGURED_HOST = null;
+	/** pom-discovery.xml adds this file to the Discovery WAR, which always runs in Discovery mode. */
+	static final String DISCOVERY_EDITION_MARKER = "WEB-INF/classes/epadd-discovery-edition.txt";
 
 	private static final int MB = 1024 * 1024;
 	final static int DEFAULT_PORT = 9099;
@@ -422,7 +428,55 @@ public class ePADD {
 
 			if (System.getProperty("epadd.mode.discovery") != null || "discovery".equalsIgnoreCase((String) props.get("epadd.mode")))
 				IS_DISCOVERY_MODE = true;
+
+			// as in the webapp's Config, a system property overrides a value in epadd.properties
+			String configuredMode = props.getProperty("epadd.mode");
+			if (configuredMode != null && System.getProperty("epadd.mode") != null && !System.getProperty("epadd.mode").isEmpty())
+				configuredMode = System.getProperty("epadd.mode");
+			String mode = startupMode(configuredMode);
+			IS_NETWORK_MODE = "discovery".equals(mode) || "delivery".equals(mode);
+
+			CONFIGURED_HOST = System.getProperty("epadd.host");
+			if (CONFIGURED_HOST == null || CONFIGURED_HOST.trim().isEmpty())
+				CONFIGURED_HOST = props.getProperty("epadd.host");
 		}
+	}
+
+	/**
+	 * Returns the mode the webapp starts in, in lower case, decided as in its ModeConfig.startupMode: a mode flag on
+	 * the command line wins over epadd.mode (configured), and the default is appraisal.
+	 */
+	static String startupMode(String configured) {
+		if (System.getProperty("muse.mode.public") != null || System.getProperty("epadd.mode.discovery") != null)
+			return "discovery";
+		if (System.getProperty("muse.mode.server") != null)
+			return "server";
+		if (System.getProperty("muse.mode.admin") != null || System.getProperty("epadd.mode.processing") != null)
+			return "processing";
+		if (System.getProperty("epadd.mode.delivery") != null)
+			return "delivery";
+		return configured == null ? "appraisal" : configured.trim().toLowerCase(Locale.ROOT);
+	}
+
+	/** Returns true if the given WAR is the Discovery edition of ePADD. */
+	static boolean isDiscoveryEdition(File war) {
+		try (ZipFile zip = new ZipFile(war)) {
+			return zip.getEntry(DISCOVERY_EDITION_MARKER) != null;
+		} catch (IOException e) {
+			return false;
+		}
+	}
+
+	/**
+	 * Returns the address the server listens on, or null for all network interfaces. Appraisal and Processing show
+	 * unredacted email and can create, read and delete files on this computer, and ePADD has no login, so by default
+	 * only this computer can reach them. Discovery and Delivery are used by visitors and listen on all interfaces.
+	 * epadd.host (configuredHost) overrides both, e.g. epadd.host=0.0.0.0.
+	 */
+	static String listenAddress(String configuredHost, boolean networkMode) {
+		if (configuredHost != null && !configuredHost.trim().isEmpty())
+			return configuredHost.trim();
+		return networkMode ? null : "127.0.0.1";
 	}
 
 	/* sets out and err to point to the launcher log files (in the settings_dir) */
@@ -648,6 +702,12 @@ copyResourcesRecursively("epadd-settings",destpath);
 	    // Note: touch the connector only after setting the base dir and other setting params above, else the none of the settings would work
 	    // On Terry's archive, to update the correspondents list, we need a cushion of 10MB post size
 	    server.getConnector().setMaxPostSize(10000000);
+
+	    boolean networkMode = IS_NETWORK_MODE || isDiscoveryEdition(new File(baseDir + "epadd.war"));
+	    String address = listenAddress(CONFIGURED_HOST, networkMode);
+	    if (address != null && !server.getConnector().setProperty("address", address))
+	        err.println("Could not set the address to listen on to " + address);
+	    out.println("Listening on " + (address == null ? "all network interfaces" : address) + ", port " + PORT);
 	}
 	
 	private static void shutdownSessions() {
