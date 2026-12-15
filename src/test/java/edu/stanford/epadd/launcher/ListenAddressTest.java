@@ -6,6 +6,8 @@ import org.junit.rules.TemporaryFolder;
 
 import java.io.File;
 import java.io.FileOutputStream;
+import java.io.StringReader;
+import java.util.Properties;
 import java.util.zip.ZipEntry;
 import java.util.zip.ZipOutputStream;
 
@@ -50,6 +52,16 @@ public class ListenAddressTest {
         assertTrue(ePADD.isDiscoveryEdition(war("discovery.war", ePADD.DISCOVERY_EDITION_MARKER)));
         assertFalse(ePADD.isDiscoveryEdition(war("full.war", "WEB-INF/web.xml")));
         assertFalse(ePADD.isDiscoveryEdition(new File(tmp.getRoot(), "missing.war")));
+    }
+
+    @Test
+    public void windowsBaseDirDoesNotHideOtherSettings() throws Exception {
+        for (String dir : new String[]{"C:\\", "C:\\users\\smith"}) {
+            Properties props = ePADD.readProperties(new StringReader("epadd.mode=delivery\r\n#epadd.host=127.0.0.1\r\n"
+                    + "epadd.base.dir=" + dir + "\r\nepadd.host=0.0.0.0\r\n"));
+            assertEquals("delivery", props.getProperty("epadd.mode"));
+            assertEquals("0.0.0.0", props.getProperty("epadd.host"));
+        }
     }
 
     private File war(String name, String entry) throws Exception {

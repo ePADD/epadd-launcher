@@ -113,7 +113,8 @@ class Splash extends Frame implements ActionListener {
 
 /** main launcher class for tomcat with the epadd.war webapp */
 public class ePADD {
-	public static String EPADD_PROPS_FILE = System.getProperty("user.home") + File.separator + "epadd.properties";
+	// the same file as in the webapp's Config
+	public static String EPADD_PROPS_FILE = System.getProperty("epadd.properties", System.getProperty("user.home") + File.separator + "epadd.properties");
 
 	static PrintStream savedSystemOut, savedSystemErr;
 	static PrintStream out = System.out, err = System.err;
@@ -409,9 +410,8 @@ public class ePADD {
 			File f = new File(EPADD_PROPS_FILE);
 			if (f.exists() && f.canRead()) {
 				out.println("Reading configuration from: " + EPADD_PROPS_FILE);
-				try {
-					InputStream is = new FileInputStream(EPADD_PROPS_FILE);
-					props.load(is);
+				try (Reader reader = new FileReader(EPADD_PROPS_FILE)) {
+					props = readProperties(reader);
 				} catch (Exception e) {
 					err.println("Error reading epadd properties file " + EPADD_PROPS_FILE + " " + e);
 				}
@@ -440,6 +440,26 @@ public class ePADD {
 			if (CONFIGURED_HOST == null || CONFIGURED_HOST.trim().isEmpty())
 				CONFIGURED_HOST = props.getProperty("epadd.host");
 		}
+	}
+
+	/**
+	 * Reads epadd.properties without epadd.base.dir, which only the webapp needs. It can be a Windows path such as
+	 * C:\ and Properties.load takes the backslash for an escape character: it would then swallow the next line or
+	 * fail, and settings like epadd.host would be lost.
+	 */
+	static Properties readProperties(Reader in) throws IOException {
+		StringBuilder sb = new StringBuilder();
+		BufferedReader reader = new BufferedReader(in);
+		String line;
+		while ((line = reader.readLine()) != null) {
+			if (line.trim().startsWith("#") || !line.contains("="))
+				continue;
+			if (!"epadd.base.dir".equals(line.split("=", 2)[0].trim()))
+				sb.append(line).append('\n');
+		}
+		Properties props = new Properties();
+		props.load(new StringReader(sb.toString()));
+		return props;
 	}
 
 	/**
@@ -707,7 +727,9 @@ copyResourcesRecursively("epadd-settings",destpath);
 	    String address = listenAddress(CONFIGURED_HOST, networkMode);
 	    if (address != null && !server.getConnector().setProperty("address", address))
 	        err.println("Could not set the address to listen on to " + address);
-	    out.println("Listening on " + (address == null ? "all network interfaces" : address) + ", port " + PORT);
+	    out.println("Listening on " + (address == null ? "all network interfaces" : address) + ", port " + PORT
+	            + ". To change who can open ePADD, set epadd.host in " + EPADD_PROPS_FILE
+	            + " to 127.0.0.1 (only this computer) or 0.0.0.0 (other computers as well) and restart ePADD.");
 	}
 	
 	private static void shutdownSessions() {
