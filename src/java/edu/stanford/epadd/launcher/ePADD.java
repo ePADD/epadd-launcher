@@ -695,8 +695,10 @@ copyResourcesRecursively("epadd-settings",destpath);
                 // new directory to hold files that should be accessible with the path / under the server
                 String tmpResourceDir = baseDir + File.separator + "ePADD-crossdomain-xml" + File.separatorChar;
                 new File(tmpResourceDir).mkdirs();
-                if (!IS_DISCOVERY_MODE)
-                    copyResource("crossdomain.xml", tmpResourceDir); // crossdomain.xml is not present in discovery mode since there are no attachments
+                // the Discovery jar doesn't contain crossdomain.xml since there are no attachments. It must also start when
+                // epadd.properties doesn't set Discovery mode, so check for the file as well as for the mode
+                if (!IS_DISCOVERY_MODE && ePADD.class.getClassLoader().getResource("crossdomain.xml") != null)
+                    copyResource("crossdomain.xml", tmpResourceDir);
                 copyResource("index.html", tmpResourceDir);
 
                 server.addWebapp("/", new File(tmpResourceDir).getAbsolutePath()); // See http://grokbase.com/t/tomcat/users/131xsqrrm2/embedded-tomcat-how-to-use-addcontext-for-docbase
